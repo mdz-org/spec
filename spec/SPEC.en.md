@@ -164,7 +164,7 @@ All entries MUST use a fixed timestamp: the ZIP epoch, that is, DOS date `0x0021
 
 ### 8.5 Cross-Implementation Boundary
 
-Different DEFLATE implementations produce different bytes. This specification guarantees only the structural determinism described in 8.1–8.4; **byte-level reproducibility is guaranteed by the reference implementation** (same version, same configuration). Content caching and addressing should use the per-file `sha256`, not a whole-archive byte hash.
+Different DEFLATE implementations produce different bytes. This specification guarantees only the structural determinism described in 8.1–8.4; **byte-level reproducibility is guaranteed by the reference implementation** (same version, same configuration). Content caching and addressing SHOULD use the per-file `sha256`, not a whole-archive byte hash.
 
 ### 8.6 Reading Order
 
@@ -261,7 +261,7 @@ Conformance test vectors are published with the specification repository. They c
 The release process MUST include the following checks:
 
 - The reference implementation packs the same input twice in a row and produces byte-identical output.
-- The Chinese and English section numbers and anchors correspond one-to-one (that is, this repository's structural alignment check).
+- The Chinese and English numbered section headings correspond one-to-one (that is, this repository's structural parity check).
 
 v0.1 officially supports Linux; macOS / Windows remain portable but are not part of conformance CI.
 
