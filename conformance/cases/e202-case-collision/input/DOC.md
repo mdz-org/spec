@@ -1,3 +1,0 @@
-# Second
-
-The other name.

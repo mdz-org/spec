@@ -26,7 +26,7 @@ AI 已经成为 Markdown 的主要读写者。今天把"一份或多份 md + 附
 - 加密、DRM、数字签名
 - 增量更新、补丁、包注册中心
 - 标题锚点校验、自动目录生成
-- zip64 / 超大包：v0.1 拒绝需要 zip64 的输入（单文件或归档 > 4 GiB、条目数 > 65535），v0.2 再议
+- zip64 / 超大包：v0.1 拒绝需要 zip64 的输入（单文件或归档 > 4 GiB、条目数 > 65,534（含 manifest）；`0xFFFF` 是读方的 zip64 哨兵），v0.2 再议
 - 替代 EPUB / DOCX / JAR
 
 ## 4. 反目标（技术上成立也算失败）
@@ -209,7 +209,7 @@ mdz check  <DIR|FILE> [--canonical] [--require-seal] [--json]
 - `pack` 逐字节复制 `mdz.json`；`--seal` 时重算哈希并重新序列化归档内副本
 - 需要 zip64 的输入以 `E5xx` 拒绝（v0.1）
 - 退出码：`0` 通过；`1` 校验失败；`2` 用法错误；`3` IO 错误
-- `--json` 输出 `{"ok":bool,"specVersion":"0.1","errors":[{"code","path","message"}]}`
+- `--json` 输出 `{"ok":bool,"specVersion":"0.1","errors":[{"code","path","message"}],"warnings":[{"code","path","message"}]}`；IO 错误时 `errors`/`warnings` 为空、消息留在 stderr、退出码 3
 - `mdz init`（生成最小 `mdz.json`）是否进入 v0.1 由构建者决定
 
 ### 7.13 规范文档形态
@@ -296,7 +296,7 @@ Rust 仓库的测试通过 `MDZ_SPEC_DIR` 定位规范仓库（默认 `CARGO_MAN
 10. `documents` 与 `assets` 两个数组均必填（可为空数组），避免"缺省"歧义。
 11. 校验分两级：`readable`（结构合法）与 `canonical`（确定性生产配置）；`check --canonical` 叠加，`pack` 始终产出 canonical。
 12. `check` 聚合全部错误，仅在清单无法解析时短路；错误顺序固定。
-13. zip64 与 > 4 GiB / > 65535 条目在 v0.1 拒绝，v0.2 再议。
+13. zip64 与 > 4 GiB / > 65,534（含 manifest）条目在 v0.1 拒绝，v0.2 再议。
 14. `pack` 永不修改输入目录；封条只写入归档内 manifest 副本。
 15. v0.1 正式平台为 Linux；非 UTF-8 / 非 NFC 文件名直接拒绝，不自动重命名。
 16. 单仓开发，v0.1 发布时拆分为 `mdz-org/spec` + `mdz-org/rust`。

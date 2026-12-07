@@ -41,12 +41,28 @@ If the project moves toward international adoption before 1.0, the English versi
 
 ### 3.2 ZIP Structure Requirements
 
-- ZIP entry names use UTF-8; general purpose flag bit 11 (`0x0800`) MUST be set.
-- `mdz.json` MUST be the first ZIP entry and MUST be stored with STORED (no compression), so that it can be identified and extracted cheaply.
-- The archive MUST NOT be encrypted, MUST NOT be split across volumes, and MUST NOT contain archive comments or entry comments.
-- When zip64 is not needed, zip64 structures MUST NOT be emitted.
+The readable tier (Section 10.2) requires only structural validity and safety:
+
+- ZIP entry names are UTF-8; a name that is not valid UTF-8 is rejected.
+- The archive is a single-file ZIP: the end-of-central-directory record MUST record disk number `0` and central-directory disk `0`, and the per-disk entry count MUST equal the total entry count.
+- ZIP entry names MUST be unique and MUST satisfy the path rules in Section 5.
+- The compression method of every entry MUST be 0 (STORED) or 8 (DEFLATE).
+- The archive MUST NOT be encrypted.
+- Entries MUST NOT be symbolic links or other non-regular files.
+- The total declared uncompressed size MUST NOT exceed the implementation limit described in Section 10.3.
+- Zip64 structures are rejected in both tiers: v0.1 supports at most 65,534 entries, manifest included, and the 16-bit `0xFFFF` entry-count value is reserved as the zip64 sentinel.
 - Directory entries MUST NOT be written into the archive; directories are implied by file paths.
 - Unpacking MUST restore a directory equivalent to the directory form.
+
+The following producer rules are canonical-tier only (Section 8.4); a readable archive need not satisfy them:
+
+- general purpose flag bit 11 (`0x0800`) MUST be set and the flags MUST be exactly `0x0800`;
+- `mdz.json` MUST be the first entry and MUST be STORED;
+- the archive MUST NOT contain archive comments or entry comments;
+- extra fields and data descriptors MUST NOT be written;
+- timestamps MUST be the ZIP epoch, external attributes MUST be `0o100644 << 16`, and the version needed to extract MUST be 20.
+
+Producers MUST NOT emit zip64 structures when zip64 is not needed and MUST reject inputs that require zip64 (`E503`).
 
 ## 4. Manifest mdz.json
 
@@ -76,7 +92,9 @@ The fields are defined as follows:
 | `presentation` | no | non-normative rendering information: `title` / `description` / `cover` / `language` (BCP 47) |
 | unknown top-level fields | — | readers MUST ignore; writers SHOULD preserve |
 
-`documents` and `assets` are both required; `documents` has length ≥ 1, while `assets` may be an empty array. If present, `presentation.cover` MUST be the `path` of some asset.
+`documents` and `assets` are both required; `documents` has length ≥ 1, while `assets` may be an empty array. If present, `presentation.cover` MUST be the `path` of some asset. Document identifiers MUST be unique, and uniqueness includes the implicit `id = path` default: an explicit `id` that equals another document's `path` is a duplicate.
+
+Object keys MUST be unique: a duplicate key makes the manifest invalid. v0.1 readers are lenient and keep the last value of a repeated key; a future version may reject duplicates.
 
 ### 4.3 Example
 
@@ -111,6 +129,7 @@ Paths MUST NOT:
 - contain a backslash `\`
 - contain NUL or control characters
 - end with `/`
+- use a Windows drive prefix (a segment matching `^[A-Za-z]:`), whether in the first segment or a later one
 
 Entry names MUST be in Unicode NFC normalized form.
 
@@ -160,7 +179,7 @@ All entries MUST use a fixed timestamp: the ZIP epoch, that is, DOS date `0x0021
 - External attributes MUST be fixed as `0o100644 << 16` (that is, octal `0100644 << 16`).
 - The version needed to extract MUST be 20.
 - The archive MUST NOT contain comments.
-- v0.1 MUST NOT produce zip64; an input that requires zip64 (that is, an input larger than 4 GiB or with more than 65535 entries) MUST be rejected (`E5xx`).
+- v0.1 MUST NOT produce zip64; an input that requires zip64 (that is, an input larger than 4 GiB or with more than 65,534 entries, manifest included) MUST be rejected (`E5xx`). The cap is 65,534 rather than 65,535 because `0xFFFF` is the zip64 sentinel that readers reject (`E503`).
 
 ### 8.5 Cross-Implementation Boundary
 
@@ -169,6 +188,12 @@ Different DEFLATE implementations produce different bytes. This specification gu
 ### 8.6 Reading Order
 
 `documents` are read in ascending `order` (a missing value is treated as positive infinity), and ties are broken by `path` byte order. `entry` is the starting point for reading and need not be first; ZIP entry order is unrelated to reading order.
+
+### 8.7 Output Location
+
+`mdz pack` writes the archive outside the input directory. An output path equal to or inside the input directory is a usage error (exit code 2), and the input directory is left unchanged.
+
+Without `--output`, the archive is written to the current directory as `<directory-name>.mdz`. When the input is `.` or `..` (or another path without a final name), the archive is written beside the resolved input directory and named after that directory. If no name can be derived, `pack` exits with a usage error.
 
 ## 9. Seal (Optional Integrity)
 
@@ -214,7 +239,13 @@ Error codes are grouped by prefix:
 - `E5xx`: ZIP
 - `E6xx`: seal
 
-Concrete numbers are finalized by the implementation and written into the specification, and MUST remain stable after release. `--json` emits machine-readable diagnostics: `{"ok":bool,"specVersion":"0.1","errors":[{"code","path","message"}]}`.
+Concrete numbers are finalized by the implementation and written into Section 15, which maps every emitted code to its condition and tier, and MUST remain stable after release.
+
+Validation aggregates every applicable diagnostic. Aggregation is short-circuited only when the manifest itself is missing, unreadable, or unparseable, or when an archive cannot be opened at all. A non-fatal loading problem (a file name that is not UTF-8, a symbolic link, or an unreadable file) does not stop the remaining checks; for example, a directory containing both a symbolic link and a broken link reports both `E205` and `E401` in one run.
+
+The reference reader caps the total declared uncompressed size at 512 MiB (`E509`). This is an implementation limit: other implementations MAY choose a different limit, and an archive rejected by one reader may be accepted by another with a larger limit.
+
+`--json` emits machine-readable diagnostics: `{"ok":bool,"specVersion":"0.1","errors":[{"code","path","message"}],"warnings":[{"code","path","message"}]}`.
 
 ### 10.4 Exit Codes
 
@@ -226,6 +257,8 @@ Exit codes of the reference CLI:
 - `3`: IO error
 
 `pack` validates first and refuses to pack when validation fails; it MUST NOT modify the input directory. An input that requires zip64 is rejected with `E5xx` (v0.1).
+
+On an IO error (exit code 3, for example an unreadable path), the human-readable message stays on stderr. With `--json`, the standard envelope is still printed to stdout with `ok:false` and empty `errors` and `warnings`.
 
 ## 11. Security
 
@@ -268,6 +301,95 @@ v0.1 officially supports Linux; macOS / Windows remain portable but are not part
 ### 14.2 Reference Implementation and Spec Location
 
 The reference implementation targets Rust stable, uses no network, and writes no `unsafe` (except inside dependencies). It locates the specification repository through `MDZ_SPEC_DIR` (defaulting to `CARGO_MANIFEST_DIR`); after the specification repository is split out, CI clones `spec` by tag and sets that variable.
+
+## 15. Error Code Appendix
+
+This appendix is normative for the reference implementation. Every code below is stable after release. "Readable" codes are reported by default; "canonical" codes are reported only with `--canonical`.
+
+### 15.1 Manifest (`E1xx`, readable)
+
+| Code | Condition |
+|---|---|
+| `E100` | `mdz.json` is missing from the directory or archive. |
+| `E101` | The manifest is not valid UTF-8 or starts with a UTF-8 BOM. |
+| `E102` | The manifest is not syntactically valid JSON. |
+| `E103` | The manifest fails JSON Schema validation: a required field is missing, a field has the wrong type, or a `sha256` does not match `^[0-9a-f]{64}$`. Schema validation runs before the typed parse, so a malformed seal read from disk is `E103`. |
+| `E104` | The major component of `specVersion` is not supported (v0.1 accepts major `0`). |
+
+### 15.2 Paths (`E2xx`, readable)
+
+| Code | Condition |
+|---|---|
+| `E200` | A package path is structurally invalid: empty, absolute, ending in `/`, containing a backslash or a control character, containing an empty / `.` / `..` segment, or containing a Windows drive prefix (`^[A-Za-z]:`) in any segment. |
+| `E201` | A package path is not NFC normalized. |
+| `E202` | Two paths differ only by case. |
+| `E203` | A path is an exact duplicate of an earlier path. |
+| `E204` | A file name in the input directory is not valid UTF-8. |
+| `E205` | An input entry is a symbolic link or another non-regular file. |
+| `E206` | A file, directory, or the manifest cannot be read (I/O failure). |
+
+### 15.3 Inventory (`E3xx`, readable)
+
+| Code | Condition |
+|---|---|
+| `E300` | A file exists in the package but is listed in neither `documents` nor `assets`. |
+| `E301` | A listed path does not exist in the package. |
+| `E302` | A path is listed more than once across `documents` and `assets`. |
+| `E303` | A document path does not end in `.md` (case-insensitive). |
+| `E304` | An asset path ends in `.md`. |
+| `E305` | `entry` is not one of the document paths. |
+| `E306` | Two documents have the same `id`; the implicit `id = path` default participates in uniqueness. |
+| `E307` | `presentation.cover` is not an asset path. |
+
+### 15.4 Links (`E4xx`, readable)
+
+| Code | Condition |
+|---|---|
+| `E400` | A link resolves above the package root. |
+| `E401` | A link target is missing, is a directory, or is the package root. |
+| `E402` | A link is root-absolute (starts with `/`, including `//host/path`). |
+
+### 15.5 ZIP (`E5xx`)
+
+| Code | Tier | Condition |
+|---|---|---|
+| `E500` | readable | The archive is unreadable: truncated, bad signature, a field runs past the input, the end-of-central-directory record has a nonzero disk number or `cd_disk`, or the per-disk entry count differs from the total. |
+| `E501` | readable | An entry uses a compression method other than 0 (STORED) or 8 (DEFLATE). |
+| `E502` | readable | An entry is encrypted. |
+| `E503` | readable | A zip64 structure is present, including the `0xFFFF` sentinel in an entry-count field. |
+| `E504` | readable | Two entries have the same name. |
+| `E505` | readable | An entry name is not valid UTF-8 or violates the path rules in Section 5. |
+| `E506` | readable | An entry is a symbolic link or another non-regular file. |
+| `E507` | readable | Decompressed size or CRC-32 does not match the central directory. |
+| `E508` | readable | Two entries share or overlap one local data range. |
+| `E509` | readable | The total declared uncompressed size exceeds the reference implementation limit (512 MiB). |
+| `E510` | canonical | `mdz.json` is not the first entry. |
+| `E511` | canonical | `mdz.json` is not STORED. This code owns the rule; `E515` excludes `mdz.json` so the violation is reported once. |
+| `E512` | canonical | An entry timestamp is not the ZIP epoch. |
+| `E513` | canonical | An entry carries an extra field. |
+| `E514` | canonical | An entry carries a data descriptor. |
+| `E515` | canonical | A non-manifest entry uses a compression method that is not canonical for its path. |
+| `E516` | canonical | External attributes are not `0o100644 << 16`. |
+| `E517` | canonical | The archive or an entry carries a comment. |
+| `E518` | canonical | Entries are not in canonical order. |
+| `E519` | canonical | The version needed to extract is not 20. |
+| `E520` | canonical | The UTF-8 flag (bit 11) is not set. |
+| `E521` | canonical | General-purpose flags are not exactly `0x0800`. |
+| `E522` | canonical | A local-file-header field (version, flags, method, DOS time/date, CRC, compressed size, or uncompressed size) differs from the central directory. |
+
+### 15.6 Seal (`E6xx`, readable)
+
+| Code | Condition |
+|---|---|
+| `E600` | A seal is required (`--require-seal`) but the document or asset has none. |
+| `E601` | A seal does not match the file bytes. |
+| `E602` | A seal is not 64 lowercase hexadecimal characters on a programmatically constructed package. Schema-first parsing reports a malformed seal as `E103`; `E602` is the validator's defense in depth when parsing is bypassed. |
+
+### 15.7 Notes
+
+- A malformed `sha256` read from a manifest file or archive is `E103` because schema validation runs first. `E602` applies only to a `Package` constructed in memory.
+- `E511` owns "`mdz.json` not STORED". The canonical method check (`E515`) skips `mdz.json` to avoid double-reporting the same violation.
+- The marker `E1xx`/`E2xx`/... used in this specification denotes a whole tier, not a concrete code.
 
 ## License Notice
 
