@@ -1,0 +1,3 @@
+# Escape
+
+[x](../outside.md)
