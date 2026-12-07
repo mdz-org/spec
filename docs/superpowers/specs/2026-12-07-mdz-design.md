@@ -252,6 +252,17 @@ ZIP 写入优先评估 `zip` crate 能否配置出 7.7 要求的输出（无 ext
 - **M4** 两个示例包 + 符合性测试向量（可读 / 规范两级）+ CI（含 pack 两次字节相等）
 - **M5** 双语对齐检查（章节 / 锚点）纳入 CI
 
+### 8.1 仓库与发布
+
+开发期保持单仓。v0.1 完成后拆为：
+
+- `mdz-org/spec`：规范正文（CC-BY-4.0）、JSON Schema 与符合性向量（Apache-2.0）、示例包；版本独立（`v0.1.0`）。
+- `mdz-org/rust`：参考 CLI（MIT OR Apache-2.0），README 声明所实现的 `specVersion`。
+- `mdz-org/.github`：组织 profile、模板、安全策略。
+- 后置：`mdz-org.github.io`（网站 / playground / 阅读器）、按需求出现的 `python` / `js` SDK。
+
+Rust 仓库的测试通过 `MDZ_SPEC_DIR` 定位规范仓库（默认 `CARGO_MANIFEST_DIR`）；拆分后 CI 按 tag clone `spec` 并设置该变量。拆分使用 `git filter-repo` 保留作者信息；建仓、push、tag、发布均属对外动作，单独确认。
+
 ## 9. 风险与取舍
 
 - **DEFLATE 跨实现字节差异**：已在 7.7 明确边界；缓存用每文件哈希。早前对话中"同内容同字节"是简化说法，以此处为准。
@@ -287,3 +298,6 @@ ZIP 写入优先评估 `zip` crate 能否配置出 7.7 要求的输出（无 ext
 13. zip64 与 > 4 GiB / > 65535 条目在 v0.1 拒绝，v0.2 再议。
 14. `pack` 永不修改输入目录；封条只写入归档内 manifest 副本。
 15. v0.1 正式平台为 Linux；非 UTF-8 / 非 NFC 文件名直接拒绝，不自动重命名。
+16. 单仓开发，v0.1 发布时拆分为 `mdz-org/spec` + `mdz-org/rust`。
+17. 分层许可：规范文本 CC-BY-4.0，schema 与向量 Apache-2.0，代码 MIT OR Apache-2.0。
+18. 符合性向量随规范仓库发布；实现通过 `MDZ_SPEC_DIR` 定位并按 spec tag 固定。
