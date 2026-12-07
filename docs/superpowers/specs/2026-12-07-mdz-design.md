@@ -60,7 +60,7 @@ AI 已经成为 Markdown 的主要读写者。今天把"一份或多份 md + 附
 
 - **包（package）**：一份 MDZ 内容，存在两种形态——目录形态与 `.mdz` 形态。
 - **规范形态**：目录。`.mdz` 是该目录的打包，解压必须还原出等价目录。
-- MUST / SHOULD / MAY 按 RFC 2119 使用。
+- MUST / SHOULD / MAY 按 RFC 2119 与 RFC 8174 使用。
 
 ### 7.2 容器
 
@@ -111,7 +111,7 @@ AI 已经成为 Markdown 的主要读写者。今天把"一份或多份 md + 附
 | `assets` | 是 | 数组，可为空 |
 | `assets[].path` | 是 | 包内相对路径；MUST NOT 以 `.md` 结尾 |
 | `assets[].mediaType` | 是 | IANA 媒体类型；未知用 `application/octet-stream` |
-| `assets[].sha256` | 否 | 封条 |
+| `assets[].sha256` | 否 | 封条，小写十六进制 |
 | `presentation` | 否 | 非规范性渲染信息：`title` / `description` / `cover` / `language`（BCP 47） |
 | 未知顶层字段 | — | 读方 MUST 忽略；写方 SHOULD 保留 |
 
@@ -216,7 +216,8 @@ mdz check  <DIR|FILE> [--canonical] [--require-seal] [--json]
 
 - 中英文同为规范文本，结构、章节编号、锚点一一对应
 - 两版冲突视为规范缺陷；以一致性和符合性测试向量为准
-- 同一次提交内同步更新两版
+- MUST 在同一次提交内同步更新两版
+- 实现 SHOULD 通过规范仓库的全部适用向量；向量是两版冲突时的仲裁依据
 - 若 1.0 前转向国际推广，可将英文版改为 normative、中文版改为对照译文
 
 ### 7.14 参考实现结构
